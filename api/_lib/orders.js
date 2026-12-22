@@ -30,6 +30,8 @@ export function toOrder(s) {
     email: c.email || '',
     phone: c.phone || '',
     item: m.item || '',
+    itemName: m.item_name || '',
+    session: s.id || '',
     size: m.size || '',
     fit: FITS[m.fit] || '',
     custom,

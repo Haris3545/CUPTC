@@ -11,10 +11,29 @@ import { toOrder, itemSheet, allSheet, toCsv } from './_lib/orders.js';
 
 let cache = null; // { at, orders }, so a sheet with several tabs refreshing at once asks Stripe only once
 
+const stripeClient = async () => new (await import('stripe')).default(env('STRIPE_SECRET_KEY'));
+
+// What a removed item was called: from the order (newer orders keep the name), or else from the line
+// on the order's Stripe receipt, e.g. "Saxon fleece (M)" -> "Saxon fleece". Remembered once found.
+const removedNames = new Map();
+async function removedItemName(id, orders) {
+  if (removedNames.has(id)) return removedNames.get(id);
+  const mine = orders.filter((o) => o.item === id);
+  let name = (mine.find((o) => o.itemName) || {}).itemName || '';
+  if (!name && mine.length) {
+    try {
+      const stripe = await stripeClient();
+      const lines = await stripe.checkout.sessions.listLineItems(mine[mine.length - 1].session, { limit: 1 });
+      name = String((lines.data[0] && lines.data[0].description) || '').replace(/\s*\([^)]*\)\s*$/, '');
+    } catch (e) { /* fall back to the code below */ }
+  }
+  removedNames.set(id, name);
+  return name;
+}
+
 async function loadOrders() {
   if (cache && Date.now() - cache.at < 60e3) return cache.orders;
-  const Stripe = (await import('stripe')).default;
-  const stripe = new Stripe(env('STRIPE_SECRET_KEY'));
+  const stripe = await stripeClient();
   const collect = async (params) => {
     const out = [];
     for await (const s of stripe.checkout.sessions.list(params)) {
@@ -71,7 +90,9 @@ export default async function handler(req, res) {
     const items = withDefaults(stored, shop).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
     // items no longer in the shop still get a sheet if they were ever ordered
     for (const id of new Set(orders.map((o) => o.item))) {
-      if (id && !items.some((i) => i.id === id)) items.push({ id, name: id.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) + ' (no longer in the shop)', sizes: '', parts: '' });
+      if (!id || items.some((i) => i.id === id)) continue;
+      const was = await removedItemName(id, orders);
+      items.push({ id, name: (was || 'Item ' + id) + ' (no longer in the shop)', sizes: '', parts: '' });
     }
     if (q.get('format') !== 'csv') {
       const sheets = [{ id: 'all', name: 'All orders', count: orders.length }]
