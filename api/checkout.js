@@ -89,7 +89,7 @@ export default async function handler(req, res) {
       amount = item.price;
       title = 'CUPTC shop';
       name = item.name + (fit || size ? ' (' + [FITS[fit], size].filter(Boolean).join(' · ') + ')' : '');
-      meta = { kind: 'merch', item: item.id, size, delivery: item.delivery || '' };
+      meta = { kind: 'merch', item: item.id, item_name: String(item.name || '').slice(0, 120), size, delivery: item.delivery || '' };
       if (fit) meta.fit = fit;
       if (b.custom != null && String(b.custom).trim() !== '') {
         const custom = String(b.custom).trim().replace(/\s+/g, ' ');
